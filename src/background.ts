@@ -29,20 +29,24 @@ chrome.action.onClicked.addListener(async (tab) => {
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId !== MENU_ID || !tab?.id) return;
-  const opening = chrome.sidePanel.open({ tabId: tab.id });
+  const opening = chrome.sidePanel.open({ tabId: tab.id }).catch((error) => {
+    console.warn('englishLearner cannot open side panel:', errorMessage(error));
+  });
   openSidePanelTabs.add(tab.id);
   await captureFromTab(tab.id, info.selectionText);
-  await opening.catch((error) => console.warn('englishLearner cannot open side panel:', errorMessage(error)));
+  await opening;
 });
 
 chrome.commands.onCommand.addListener(async (command) => {
   if (command !== 'analyze-selection') return;
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id) return;
-  const opening = chrome.sidePanel.open({ tabId: tab.id });
+  const opening = chrome.sidePanel.open({ tabId: tab.id }).catch((error) => {
+    console.warn('englishLearner cannot open side panel:', errorMessage(error));
+  });
   openSidePanelTabs.add(tab.id);
   await captureFromTab(tab.id);
-  await opening.catch((error) => console.warn('englishLearner cannot open side panel:', errorMessage(error)));
+  await opening;
 });
 
 chrome.runtime.onMessage.addListener((message: RuntimeMessage, sender, sendResponse) => {
@@ -61,7 +65,7 @@ chrome.runtime.onMessage.addListener((message: RuntimeMessage, sender, sendRespo
     const tabId = sender.tab?.id;
     if (!tabId) return;
     const selection: SelectionContext = { ...message.payload, tabId };
-    Promise.all([storeSelection(selection), openSidePanel(tabId)])
+    Promise.all([storeSelection(selection), openSidePanel(tabId).catch(() => undefined)])
       .then(() => {
         sendResponse({ ok: true });
       })

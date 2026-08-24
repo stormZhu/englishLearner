@@ -65,7 +65,7 @@ interface FloatingAnalysisState {
         sendResponse({ ok: false, error: '请先选择一段中文' });
         return;
       }
-      sendRuntimeMessage({ type: 'SELECTION_CAPTURED', payload: context } satisfies RuntimeMessage);
+      void sendRuntimeMessage({ type: 'SELECTION_CAPTURED', payload: context } satisfies RuntimeMessage).catch(() => undefined);
       sendResponse({ ok: true });
       return;
     }
@@ -103,7 +103,7 @@ interface FloatingAnalysisState {
     quickButton.addEventListener('mousedown', preserveSelection);
     sidePanelButton.addEventListener('click', () => {
       const context = captureSelection();
-      if (context) sendRuntimeMessage({ type: 'SELECTION_CAPTURED', payload: context } satisfies RuntimeMessage);
+      if (context) void sendRuntimeMessage({ type: 'SELECTION_CAPTURED', payload: context } satisfies RuntimeMessage).catch(() => undefined);
       removeAction();
     });
     quickButton.addEventListener('click', () => {
@@ -612,6 +612,6 @@ interface FloatingAnalysisState {
     if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) {
       return Promise.reject(new Error('扩展连接已失效，请重新加载扩展并刷新网页'));
     }
-    return chrome.runtime.sendMessage(message);
+    return Promise.resolve(chrome.runtime.sendMessage(message));
   }
 })();
