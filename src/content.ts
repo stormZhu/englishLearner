@@ -36,6 +36,7 @@ interface FloatingAnalysisState {
   let floatingAnalysis: FloatingAnalysisState | null = null;
   let analysisPinned = false;
   let sidePanelOpen = false;
+  let sidePanelBusy = false;
   let lastRange: Range | null = null;
 
   document.addEventListener('selectionchange', () => {
@@ -194,6 +195,7 @@ interface FloatingAnalysisState {
       .title { margin-right: auto; font-weight: 700; color: #202427; }
       button { min-height: 30px; border: 0; border-radius: 5px; padding: 0 8px; background: transparent; color: #596067; font: 600 12px system-ui,-apple-system,"Segoe UI",sans-serif; cursor: pointer; touch-action: auto; }
       button:hover { background: #eef1f1; color: #176b4d; }
+      button:disabled { opacity: .55; cursor: wait; }
       button.active { background: #e4f2eb; color: #176b4d; }
       button.primary { background: #176b4d; color: #fff; }
       button.primary:hover { background: #105a40; color: #fff; }
@@ -238,7 +240,8 @@ interface FloatingAnalysisState {
     pin.title = analysisPinned ? '取消锁定悬浮窗' : '锁定悬浮窗';
     header.append(title, pin);
     if (state.result) {
-      const sidePanel = panelButton(sidePanelOpen ? '关闭侧边栏' : '打开侧边栏', () => void toggleAnalysisSidePanel());
+      const sidePanel = panelButton(sidePanelBusy ? '处理中...' : sidePanelOpen ? '关闭侧边栏' : '打开侧边栏', () => void toggleAnalysisSidePanel());
+      sidePanel.disabled = sidePanelBusy;
       sidePanel.title = sidePanelOpen ? '关闭侧边栏' : '在侧边栏查看';
       header.appendChild(sidePanel);
     }
@@ -395,6 +398,9 @@ interface FloatingAnalysisState {
   }
 
   async function toggleAnalysisSidePanel(): Promise<void> {
+    if (sidePanelBusy) return;
+    sidePanelBusy = true;
+    renderAnalysisPanel();
     try {
       const response = await sendRuntimeMessage({ type: 'TOGGLE_ANALYSIS_SIDEPANEL' } satisfies RuntimeMessage) as
         | { ok: true; open: boolean }
@@ -405,6 +411,9 @@ interface FloatingAnalysisState {
       }
     } catch {
       // The result remains available in the floating panel if the side panel cannot open.
+    } finally {
+      sidePanelBusy = false;
+      renderAnalysisPanel();
     }
   }
 

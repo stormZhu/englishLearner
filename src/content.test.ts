@@ -106,10 +106,11 @@ describe('content selection replacement', () => {
       keywords: [],
       structure: []
     };
+    let floatingPanelOpen = false;
     runtimeSend.mockImplementation((message: RuntimeMessage) => message.type === 'QUICK_ANALYZE'
       ? Promise.resolve({ ok: true, result })
       : message.type === 'TOGGLE_ANALYSIS_SIDEPANEL'
-        ? Promise.resolve({ ok: true, open: true })
+        ? Promise.resolve({ ok: true, open: floatingPanelOpen = !floatingPanelOpen })
       : undefined);
 
     document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
@@ -135,6 +136,10 @@ describe('content selection replacement', () => {
     await new Promise((resolve) => window.setTimeout(resolve, 0));
     panelShadow = shadowRoots().find((shadow) => shadow.textContent?.includes('中文语境分析'))!;
     expect(panelShadow.textContent).toContain('关闭侧边栏');
+    (Array.from(panelShadow.querySelectorAll('button')).find((button) => button.textContent === '关闭侧边栏') as HTMLButtonElement).click();
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+    panelShadow = shadowRoots().find((shadow) => shadow.textContent?.includes('中文语境分析'))!;
+    expect(panelShadow.textContent).toContain('打开侧边栏');
     (Array.from(panelShadow.querySelectorAll('button')).find((button) => button.textContent === '锁定') as HTMLButtonElement).click();
     expect(panelHost.style.left).toBe(movedLeft);
     document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));

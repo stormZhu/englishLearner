@@ -185,9 +185,17 @@ async function toggleSidePanel(tabId: number): Promise<boolean> {
     await openSidePanel(tabId);
     return true;
   }
-  // Chrome 116 has no sidePanel.close(). Disabling and re-enabling the tab panel closes it.
-  await chrome.sidePanel.setOptions({ tabId, enabled: false });
-  await chrome.sidePanel.setOptions({ tabId, enabled: true });
+  const sidePanel = chrome.sidePanel as typeof chrome.sidePanel & {
+    close?: (options: { tabId: number }) => Promise<void>;
+  };
+  if (typeof sidePanel.close === 'function') {
+    await sidePanel.close({ tabId });
+  } else {
+    // Chrome 116 has no close API. This fallback closes the panel on versions
+    // that apply enabled=false to an already-open tab panel.
+    await sidePanel.setOptions({ tabId, enabled: false });
+    await sidePanel.setOptions({ tabId, enabled: true });
+  }
   openSidePanelTabs.delete(tabId);
   return false;
 }
