@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "englishLearner",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "在中文网页中通过上下文学习地道英文表达。",
   "minimum_chrome_version": "116",
   "permissions": [

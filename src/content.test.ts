@@ -104,7 +104,11 @@ describe('content selection replacement', () => {
       summary: 'A natural contextual translation.',
       phrases: [],
       keywords: [],
-      structure: []
+      structure: [],
+      grammar: [],
+      collocations: [],
+      examples: [],
+      pitfalls: []
     };
     let floatingPanelOpen = false;
     runtimeSend.mockImplementation((message: RuntimeMessage) => message.type === 'QUICK_ANALYZE'

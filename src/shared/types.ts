@@ -1,6 +1,7 @@
 export type CefrLevel = 'A2' | 'B1' | 'B2' | 'C1' | 'C2';
 export type EnglishVariant = 'american' | 'british';
 export type Register = 'casual' | 'neutral' | 'formal';
+export type AnalysisModule = 'translation' | 'phrases' | 'keywords' | 'structure' | 'grammar' | 'collocations' | 'examples' | 'pitfalls';
 
 export interface AIProfile {
   id: string;
@@ -11,12 +12,21 @@ export interface AIProfile {
 }
 
 export interface Settings {
-  version: 2;
+  version: 3;
   activeProfileId: string;
   profiles: AIProfile[];
+  templates: AnalysisTemplate[];
+  defaultTemplateId: string;
   cefr: CefrLevel;
   variant: EnglishVariant;
   register: Register;
+}
+
+export interface AnalysisTemplate {
+  id: string;
+  name: string;
+  modules: AnalysisModule[];
+  extraInstructions: string;
 }
 
 export interface SelectionContext {
@@ -49,12 +59,40 @@ export interface StructureAnalysis {
   logic: string;
 }
 
+export interface GrammarPoint {
+  sourceQuote: string;
+  pattern: string;
+  explanation: string;
+}
+
+export interface CollocationAnalysis {
+  sourceQuote: string;
+  english: string;
+  explanation: string;
+}
+
+export interface ExampleSentence {
+  phrase: string;
+  sentence: string;
+  translationZh: string;
+}
+
+export interface Pitfall {
+  sourceQuote: string;
+  warning: string;
+  betterExpression: string;
+}
+
 export interface AnalysisResult {
   naturalTranslation: string;
   summary: string;
   phrases: PhraseAnalysis[];
   keywords: KeywordAnalysis[];
   structure: StructureAnalysis[];
+  grammar: GrammarPoint[];
+  collocations: CollocationAnalysis[];
+  examples: ExampleSentence[];
+  pitfalls: Pitfall[];
 }
 
 export interface AnalysisSession {
@@ -80,8 +118,8 @@ export type RuntimeMessage =
   | { type: 'ANALYSIS_UPDATED'; payload: AnalysisSession }
   | { type: 'GET_ACTIVE_SELECTION' }
   | { type: 'GET_ACTIVE_ANALYSIS' }
-  | { type: 'ANALYZE'; payload: SelectionContext }
-  | { type: 'QUICK_ANALYZE'; payload: Omit<SelectionContext, 'tabId'> }
+  | { type: 'ANALYZE'; payload: { selection: SelectionContext; templateId?: string } }
+  | { type: 'QUICK_ANALYZE'; payload: { selection: Omit<SelectionContext, 'tabId'>; templateId?: string } }
   | { type: 'OPEN_ANALYSIS_SIDEPANEL' }
   | { type: 'TOGGLE_ANALYSIS_SIDEPANEL' }
   | { type: 'FETCH_MODELS'; payload: AIProfile }

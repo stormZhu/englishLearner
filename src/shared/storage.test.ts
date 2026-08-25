@@ -11,7 +11,8 @@ describe('settings migration', () => {
       variant: 'british',
       register: 'formal'
     });
-    expect(settings.version).toBe(2);
+    expect(settings.version).toBe(3);
+    expect(settings.templates).toHaveLength(1);
     expect(settings.profiles).toHaveLength(1);
     expect(activeProfile(settings)).toMatchObject({
       name: '默认配置',
@@ -29,5 +30,17 @@ describe('settings migration', () => {
       profiles: [{ id: 'one', name: 'One', baseUrl: 'https://one.test/v1', apiKey: 'key', model: 'm' }]
     });
     expect(settings.activeProfileId).toBe('one');
+    expect(settings.version).toBe(3);
+    expect(settings.defaultTemplateId).toBe(settings.templates[0].id);
+  });
+
+  it('migrates v2 profiles and adds a default analysis template', () => {
+    const settings = normalizeSettings({
+      version: 2,
+      activeProfileId: 'one',
+      profiles: [{ id: 'one', name: 'One', baseUrl: 'https://one.test/v1', apiKey: 'key', model: 'm' }]
+    });
+    expect(settings.version).toBe(3);
+    expect(settings.templates[0].modules).toContain('grammar');
   });
 });

@@ -157,7 +157,7 @@ interface FloatingAnalysisState {
     };
     renderAnalysisPanel();
     try {
-      const response = await sendRuntimeMessage({ type: 'QUICK_ANALYZE', payload: context } satisfies RuntimeMessage) as
+      const response = await sendRuntimeMessage({ type: 'QUICK_ANALYZE', payload: { selection: context } } satisfies RuntimeMessage) as
         | { ok: true; result: AnalysisResult }
         | { ok: false; error: string };
       if (!floatingAnalysis || floatingAnalysis.context.snapshotId !== context.snapshotId) return;
@@ -312,6 +312,18 @@ interface FloatingAnalysisState {
           section.appendChild(item);
         });
       }));
+      if ((state.result.grammar ?? []).length) body.appendChild(resultSection('语法要点', (section) => {
+        (state.result!.grammar ?? []).forEach((item) => appendLearningItem(section, item.pattern, item.sourceQuote, item.explanation));
+      }));
+      if ((state.result.collocations ?? []).length) body.appendChild(resultSection('常用搭配', (section) => {
+        (state.result!.collocations ?? []).forEach((item) => appendLearningItem(section, item.sourceQuote, item.english, item.explanation));
+      }));
+      if ((state.result.examples ?? []).length) body.appendChild(resultSection('英文例句', (section) => {
+        (state.result!.examples ?? []).forEach((item) => appendLearningItem(section, item.phrase, item.sentence, item.translationZh));
+      }));
+      if ((state.result.pitfalls ?? []).length) body.appendChild(resultSection('易错点', (section) => {
+        (state.result!.pitfalls ?? []).forEach((item) => appendLearningItem(section, item.sourceQuote, item.warning, `推荐：${item.betterExpression}`));
+      }));
     }
     panel.appendChild(body);
     return panel;
@@ -339,6 +351,15 @@ interface FloatingAnalysisState {
     element.className = className;
     element.textContent = text;
     parent.appendChild(element);
+  }
+
+  function appendLearningItem(parent: HTMLElement, heading: string, detail: string, note: string): void {
+    const item = document.createElement('div');
+    item.className = 'item';
+    appendText(item, heading, '', 'strong');
+    appendText(item, detail, 'source');
+    appendText(item, note, 'note');
+    parent.appendChild(item);
   }
 
   function positionAnalysisPanel(state: FloatingAnalysisState): void {

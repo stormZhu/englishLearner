@@ -5,13 +5,18 @@ import {
   FileText, KeyRound, Languages, LoaderCircle, RotateCcw, Search, Settings as SettingsIcon,
   Plus, RefreshCw, Sparkles, Trash2, WandSparkles, X
 } from 'lucide-react';
-import { activeProfile, defaultProfile, getNotebook, getSettings, saveNotebook, saveSettings } from '../shared/storage';
-import type { AIProfile, AnalysisResult, AnalysisSession, NotebookEntry, RuntimeMessage, SelectionContext, Settings } from '../shared/types';
+import { activeProfile, defaultProfile, defaultTemplate, getNotebook, getSettings, saveNotebook, saveSettings } from '../shared/storage';
+import type { AIProfile, AnalysisModule, AnalysisResult, AnalysisSession, AnalysisTemplate, NotebookEntry, RuntimeMessage, SelectionContext, Settings } from '../shared/types';
 import { normalizeBaseUrl, permissionPattern } from '../shared/url';
 import './styles.css';
 
 type MainView = 'analyze' | 'notebook' | 'settings';
 type Response<T = unknown> = { ok: true } & T | { ok: false; error: string };
+
+const analysisModuleLabels: Array<[AnalysisModule, string]> = [
+  ['translation', '地道翻译'], ['phrases', '语境表达'], ['keywords', '关键词'], ['structure', '段落结构'],
+  ['grammar', '语法要点'], ['collocations', '常用搭配'], ['examples', '英文例句'], ['pitfalls', '易错点']
+];
 
 function App() {
   const [view, setView] = useState<MainView>('analyze');
@@ -22,9 +27,10 @@ function App() {
   const [settings, setSettingsState] = useState<Settings | null>(null);
   const [notebook, setNotebook] = useState<NotebookEntry[]>([]);
   const [replacementIds, setReplacementIds] = useState<Record<number, string>>({});
+  const [templateId, setTemplateId] = useState('');
 
   useEffect(() => {
-    getSettings().then(setSettingsState);
+    getSettings().then((loaded) => { setSettingsState(loaded); setTemplateId(loaded.defaultTemplateId); });
     getNotebook().then(setNotebook);
     sendMessage<{ tabId: number }>({ type: 'ACTIVATE_SELECTION' }).then((activation) => {
       Promise.all([
@@ -76,7 +82,7 @@ function App() {
     }
     setLoading(true);
     setError('');
-    const response = await sendMessage<{ result: AnalysisResult }>({ type: 'ANALYZE', payload: selection });
+    const response = await sendMessage<{ result: AnalysisResult }>({ type: 'ANALYZE', payload: { selection, templateId: templateId || undefined } });
     setLoading(false);
     if (!response.ok) {
       setError(response.error);
@@ -174,7 +180,7 @@ function App() {
         {view === 'settings' && settings && (
           <SettingsView
             initial={settings}
-            onSaved={(next) => { setSettingsState(next); setError(''); setView('analyze'); }}
+            onSaved={(next) => { setSettingsState(next); setTemplateId(next.defaultTemplateId); setError(''); setView('analyze'); }}
             onCancel={() => setView('analyze')}
           />
         )}
@@ -193,6 +199,9 @@ function App() {
             onUndoAll={undoAll}
             onSavePhrase={savePhrase}
             onOpenSettings={() => setView('settings')}
+            templates={settings?.templates ?? []}
+            templateId={templateId}
+            onTemplateChange={setTemplateId}
           />
         )}
         {view === 'notebook' && <NotebookView entries={notebook} onRemove={removeEntry} />}
@@ -215,10 +224,15 @@ interface AnalysisViewProps {
   onUndoAll(): void;
   onSavePhrase(index: number): void;
   onOpenSettings(): void;
+  templates: AnalysisTemplate[];
+  templateId: string;
+  onTemplateChange(id: string): void;
 }
 
 function AnalysisView(props: AnalysisViewProps) {
-  const { selection, analysis, loading, error, replacementIds, notebook } = props;
+  const { selection, analysis, loading, error, replacementIds, notebook, templates, templateId } = props;
+  const activeTemplate = templates.find((template) => template.id === templateId);
+  const enabled = (module: AnalysisModule) => !activeTemplate || activeTemplate.modules.includes(module);
   if (!selection) {
     return <div className="empty-state"><Languages size={28} /><h1>尚未选择文本</h1><p>在网页中选择一段中文后开始。</p></div>;
   }
@@ -232,6 +246,7 @@ function AnalysisView(props: AnalysisViewProps) {
           <blockquote>{selection.selectedText}</blockquote>
           {selection.contextAfter && <p className="context-muted">{selection.contextAfter}</p>}
           <div className="source-line" title={selection.pageUrl}>{selection.pageTitle || new URL(selection.pageUrl).hostname}</div>
+          <label className="field analysis-template-field"><span>分析模板</span><select value={templateId} onChange={(event) => props.onTemplateChange(event.target.value)}>{templates.map((template) => <option value={template.id} key={template.id}>{template.name}</option>)}</select></label>
           <button className="primary-button" disabled={loading} onClick={props.onAnalyze}>
             {loading ? <><LoaderCircle className="spin" size={17} />正在分析</> : <><Sparkles size={17} />发送给 AI</>}
           </button>
@@ -242,17 +257,18 @@ function AnalysisView(props: AnalysisViewProps) {
 
       {analysis && (
         <>
-          <section className="result-section translation-section">
-            <div className="section-heading"><Languages size={16} /><h2>地道表达</h2></div>
+          {enabled('translation') && <section className="result-section translation-section">
+            <div className="section-heading"><Languages size={16} /><h2>地道表达</h2><span className="section-count">{templates.find((item) => item.id === templateId)?.name ?? '默认模板'}</span></div>
             <p className="translation">{analysis.naturalTranslation}</p>
             <p className="summary">{analysis.summary}</p>
+            <div className="analysis-template-inline"><select value={templateId} onChange={(event) => props.onTemplateChange(event.target.value)}>{templates.map((template) => <option value={template.id} key={template.id}>{template.name}</option>)}</select><button className="text-button" disabled={loading} onClick={props.onAnalyze}>{loading ? '分析中...' : '用此模板重分析'}</button></div>
             <div className="command-row">
               <button className="secondary-button" disabled={Object.keys(replacementIds).length > 0} onClick={props.onReplaceAll}><WandSparkles size={15} />替换整段</button>
               {Object.keys(replacementIds).length > 0 && <button className="secondary-button" onClick={props.onUndoAll}><RotateCcw size={15} />全部撤销</button>}
             </div>
-          </section>
+          </section>}
 
-          <section className="result-section">
+          {enabled('phrases') && <section className="result-section">
             <div className="section-heading"><Sparkles size={16} /><h2>语境表达</h2><span className="section-count">{analysis.phrases.length}</span></div>
             <div className="phrase-list">
               {analysis.phrases.map((phrase, index) => {
@@ -273,9 +289,9 @@ function AnalysisView(props: AnalysisViewProps) {
                 );
               })}
             </div>
-          </section>
+          </section>}
 
-          <section className="result-section">
+          {enabled('keywords') && <section className="result-section">
             <div className="section-heading"><KeyRound size={16} /><h2>关键词</h2></div>
             <div className="keyword-list">
               {analysis.keywords.map((keyword, index) => (
@@ -284,16 +300,21 @@ function AnalysisView(props: AnalysisViewProps) {
                 </div>
               ))}
             </div>
-          </section>
+          </section>}
 
-          <section className="result-section">
+          {enabled('structure') && <section className="result-section">
             <div className="section-heading"><FileText size={16} /><h2>段落结构</h2></div>
             <div className="structure-list">
               {analysis.structure.map((item, index) => (
                 <div className="structure-row" key={`${item.sourceQuote}-${index}`}><span className="step">{index + 1}</span><div><strong>{item.role}</strong><p>{item.sourceQuote}</p><small>{item.logic}</small></div></div>
               ))}
             </div>
-          </section>
+          </section>}
+
+          {(analysis.grammar ?? []).length > 0 && <section className="result-section"><div className="section-heading"><FileText size={16} /><h2>语法要点</h2><span className="section-count">{analysis.grammar?.length}</span></div><div className="learning-list">{(analysis.grammar ?? []).map((item, index) => <article className="learning-row" key={`${item.sourceQuote}-${index}`}><strong>{item.pattern}</strong><span>{item.sourceQuote}</span><p>{item.explanation}</p></article>)}</div></section>}
+          {(analysis.collocations ?? []).length > 0 && <section className="result-section"><div className="section-heading"><Sparkles size={16} /><h2>常用搭配</h2><span className="section-count">{analysis.collocations?.length}</span></div><div className="learning-list">{(analysis.collocations ?? []).map((item, index) => <article className="learning-row" key={`${item.sourceQuote}-${index}`}><div><strong>{item.sourceQuote}</strong><span>{item.english}</span></div><p>{item.explanation}</p></article>)}</div></section>}
+          {(analysis.examples ?? []).length > 0 && <section className="result-section"><div className="section-heading"><Languages size={16} /><h2>英文例句</h2><span className="section-count">{analysis.examples?.length}</span></div><div className="learning-list">{(analysis.examples ?? []).map((item, index) => <article className="learning-row" key={`${item.phrase}-${index}`}><strong>{item.phrase}</strong><p className="example-en">{item.sentence}</p><p>{item.translationZh}</p></article>)}</div></section>}
+          {(analysis.pitfalls ?? []).length > 0 && <section className="result-section"><div className="section-heading"><KeyRound size={16} /><h2>易错点</h2><span className="section-count">{analysis.pitfalls?.length}</span></div><div className="learning-list">{(analysis.pitfalls ?? []).map((item, index) => <article className="learning-row" key={`${item.sourceQuote}-${index}`}><strong>{item.sourceQuote}</strong><p>{item.warning}</p><p className="better-expression">推荐：{item.betterExpression}</p></article>)}</div></section>}
         </>
       )}
     </div>
@@ -336,6 +357,7 @@ function SettingsView({ initial, onSaved, onCancel }: { initial: Settings; onSav
   const [modelsByProfile, setModelsByProfile] = useState<Record<string, string[]>>({});
   const profile = activeProfile(draft);
   const availableModels = modelsByProfile[profile.id] ?? [];
+  const template = draft.templates.find((item) => item.id === draft.defaultTemplateId) ?? draft.templates[0];
 
   function updatePreference<K extends 'cefr' | 'variant' | 'register'>(key: K, value: Settings[K]) {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -371,6 +393,38 @@ function SettingsView({ initial, onSaved, onCancel }: { initial: Settings; onSav
     setDraft((current) => ({ ...current, activeProfileId: remaining[0].id, profiles: remaining }));
     setError('');
     setStatus('');
+  }
+
+  function updateTemplate<K extends keyof AnalysisTemplate>(key: K, value: AnalysisTemplate[K]) {
+    setDraft((current) => ({
+      ...current,
+      templates: current.templates.map((item) => item.id === template.id ? { ...item, [key]: value } : item)
+    }));
+  }
+
+  function addTemplate() {
+    const next: AnalysisTemplate = {
+      id: crypto.randomUUID(),
+      name: `模板 ${draft.templates.length + 1}`,
+      modules: ['translation', 'phrases', 'keywords', 'structure'],
+      extraInstructions: ''
+    };
+    setDraft((current) => ({ ...current, templates: [...current.templates, next], defaultTemplateId: next.id }));
+    setError('');
+    setStatus('');
+  }
+
+  function deleteTemplate() {
+    if (draft.templates.length <= 1) return setError('至少保留一个分析模板');
+    const remaining = draft.templates.filter((item) => item.id !== template.id);
+    setDraft((current) => ({ ...current, templates: remaining, defaultTemplateId: current.defaultTemplateId === template.id ? remaining[0].id : current.defaultTemplateId }));
+  }
+
+  function toggleTemplateModule(module: AnalysisModule) {
+    const modules = template.modules.includes(module)
+      ? template.modules.filter((item) => item !== module)
+      : [...template.modules, module];
+    updateTemplate('modules', modules.length ? modules : ['translation']);
   }
 
   async function authorize(target: AIProfile): Promise<boolean> {
@@ -467,6 +521,14 @@ function SettingsView({ initial, onSaved, onCancel }: { initial: Settings; onSav
         <label className="field"><span>英语偏好</span><select value={draft.variant} onChange={(event) => updatePreference('variant', event.target.value as Settings['variant'])}><option value="american">美式</option><option value="british">英式</option></select></label>
       </div>
       <label className="field"><span>表达风格</span><select value={draft.register} onChange={(event) => updatePreference('register', event.target.value as Settings['register'])}><option value="casual">轻松口语</option><option value="neutral">中性自然</option><option value="formal">正式</option></select></label>
+
+      <section className="template-settings">
+        <div className="template-settings-heading"><div><strong>分析模板</strong><small>选择默认模板，并控制每次分析的内容</small></div><div className="template-actions"><button className="icon-button profile-action" title="新增模板" onClick={addTemplate}><Plus size={16} /></button><button className="icon-button profile-action" title="删除当前模板" disabled={draft.templates.length <= 1} onClick={deleteTemplate}><Trash2 size={15} /></button></div></div>
+        <label className="field"><span>当前模板</span><select value={template.id} onChange={(event) => setDraft((current) => ({ ...current, defaultTemplateId: event.target.value }))}>{draft.templates.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>
+        <label className="field"><span>模板名称</span><input value={template.name} onChange={(event) => updateTemplate('name', event.target.value)} placeholder="例如：技术文章学习" /></label>
+        <div className="template-module-grid">{analysisModuleLabels.map(([module, label]) => <label className="module-toggle" key={module}><input type="checkbox" checked={template.modules.includes(module)} onChange={() => toggleTemplateModule(module)} /><span>{label}</span></label>)}</div>
+        <label className="field"><span>额外要求</span><textarea value={template.extraInstructions} onChange={(event) => updateTemplate('extraInstructions', event.target.value)} placeholder="例如：重点解释软件工程中的动词搭配" rows={3} /></label>
+      </section>
       <p className="privacy-note">Key 仅保存在本机 Chrome 中，不会同步或写入日志。</p>
       {error && <div className="error-banner">{error}</div>}
       {status && <div className="success-banner"><Check size={15} />{status}</div>}
