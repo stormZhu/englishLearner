@@ -1,4 +1,4 @@
-import { activeProfile, normalizeSettings } from './storage';
+import { activeProfile, normalizeNotebookEntry, normalizeSettings } from './storage';
 
 describe('settings migration', () => {
   it('migrates a v1 single configuration without losing credentials', () => {
@@ -42,5 +42,12 @@ describe('settings migration', () => {
     });
     expect(settings.version).toBe(3);
     expect(settings.templates[0].modules).toContain('grammar');
+  });
+});
+
+describe('notebook migration', () => {
+  it('adds review fields without changing existing content', () => {
+    const entry = normalizeNotebookEntry({ id: 'old', sourceQuote: '测试', english: 'test', createdAt: 1000, tags: ['技术', '技术'] });
+    expect(entry).toMatchObject({ id: 'old', sourceQuote: '测试', english: 'test', status: 'new', reviewCount: 0, nextReviewAt: 1000, tags: ['技术'] });
   });
 });

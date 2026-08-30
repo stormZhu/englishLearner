@@ -1,4 +1,4 @@
-import type { AIProfile, AnalysisModule, AnalysisTemplate, NotebookEntry, Settings } from './types';
+import type { AIProfile, AnalysisModule, AnalysisTemplate, NotebookEntry, NotebookStatus, Settings } from './types';
 
 const SETTINGS_KEY = 'englishLearner.settings.v1';
 const NOTEBOOK_KEY = 'englishLearner.notebook.v1';
@@ -140,9 +140,53 @@ function isOneOf<T extends string>(value: unknown, values: readonly T[]): value 
 
 export async function getNotebook(): Promise<NotebookEntry[]> {
   const stored = await chrome.storage.local.get(NOTEBOOK_KEY);
-  return (stored[NOTEBOOK_KEY] as NotebookEntry[] | undefined) ?? [];
+  const raw = stored[NOTEBOOK_KEY];
+  if (!Array.isArray(raw)) return [];
+  const entries = raw.map((entry, index) => normalizeNotebookEntry(entry, index));
+  if (JSON.stringify(raw) !== JSON.stringify(entries)) await saveNotebook(entries);
+  return entries;
 }
 
 export async function saveNotebook(entries: NotebookEntry[]): Promise<void> {
   await chrome.storage.local.set({ [NOTEBOOK_KEY]: entries });
+}
+
+export function normalizeNotebookEntry(value: unknown, index = 0): NotebookEntry {
+  const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  const createdAt = typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt) ? raw.createdAt : Date.now();
+  const status = isNotebookStatus(raw.status) ? raw.status : 'new';
+  const rating = isRating(raw.rating) ? raw.rating : undefined;
+  const tags = Array.isArray(raw.tags) ? [...new Set(raw.tags.filter((tag): tag is string => typeof tag === 'string' && Boolean(tag.trim())).map((tag) => tag.trim()))].slice(0, 20) : [];
+  return {
+    sourceQuote: typeof raw.sourceQuote === 'string' ? raw.sourceQuote : '',
+    english: typeof raw.english === 'string' ? raw.english : '',
+    meaningZh: typeof raw.meaningZh === 'string' ? raw.meaningZh : '',
+    usageNote: typeof raw.usageNote === 'string' ? raw.usageNote : '',
+    id: typeof raw.id === 'string' && raw.id ? raw.id : `notebook-${index + 1}`,
+    kind: raw.kind === 'sentence' || raw.kind === 'selection' || raw.kind === 'phrase' ? raw.kind : 'phrase',
+    analyzedText: typeof raw.analyzedText === 'string' ? raw.analyzedText : undefined,
+    contextBefore: typeof raw.contextBefore === 'string' ? raw.contextBefore : undefined,
+    contextAfter: typeof raw.contextAfter === 'string' ? raw.contextAfter : undefined,
+    analysisTemplateName: typeof raw.analysisTemplateName === 'string' ? raw.analysisTemplateName : undefined,
+    analysis: raw.analysis && typeof raw.analysis === 'object' ? raw.analysis as NotebookEntry['analysis'] : undefined,
+    sourceSentence: typeof raw.sourceSentence === 'string' ? raw.sourceSentence : '',
+    naturalTranslation: typeof raw.naturalTranslation === 'string' ? raw.naturalTranslation : '',
+    pageTitle: typeof raw.pageTitle === 'string' ? raw.pageTitle : '',
+    pageUrl: typeof raw.pageUrl === 'string' ? raw.pageUrl : '',
+    tags,
+    createdAt,
+    status,
+    rating,
+    reviewCount: typeof raw.reviewCount === 'number' && Number.isInteger(raw.reviewCount) && raw.reviewCount >= 0 ? raw.reviewCount : 0,
+    nextReviewAt: typeof raw.nextReviewAt === 'number' && Number.isFinite(raw.nextReviewAt) ? raw.nextReviewAt : createdAt,
+    lastReviewedAt: typeof raw.lastReviewedAt === 'number' ? raw.lastReviewedAt : undefined
+  };
+}
+
+function isNotebookStatus(value: unknown): value is NotebookStatus {
+  return value === 'new' || value === 'learning' || value === 'mastered' || value === 'ignored';
+}
+
+function isRating(value: unknown): value is 1 | 2 | 3 | 4 | 5 {
+  return value === 1 || value === 2 || value === 3 || value === 4 || value === 5;
 }

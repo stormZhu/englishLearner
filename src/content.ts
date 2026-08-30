@@ -6,7 +6,18 @@ interface Snapshot {
   startMarker: Comment | null;
   endMarker: Comment | null;
   originalText: string;
+  sentenceRange: Range | null;
+  sentenceStartMarker: Comment | null;
+  sentenceEndMarker: Comment | null;
+  sentenceText: string;
   replacements: Replacement[];
+}
+
+interface SentenceCapture {
+  text: string;
+  selectionStart: number;
+  selectionEnd: number;
+  range: Range;
 }
 
 interface Replacement {
@@ -22,6 +33,8 @@ interface FloatingAnalysisState {
   loading: boolean;
   result?: AnalysisResult;
   error?: string;
+  actionError?: string;
+  replacement?: { id: string; mode: 'sentence' | 'selection' };
 }
 
 (() => {
@@ -76,6 +89,10 @@ interface FloatingAnalysisState {
     }
     if (message.type === 'REPLACE_ALL') {
       sendResponse(replaceAll(message.payload));
+      return;
+    }
+    if (message.type === 'REPLACE_SENTENCE') {
+      sendResponse(replaceSentence(message.payload));
       return;
     }
     if (message.type === 'UNDO_REPLACEMENT') {
@@ -208,6 +225,9 @@ interface FloatingAnalysisState {
       h2 { margin: 0 0 7px; color: #176b4d; font-size: 12px; }
       p { margin: 0; overflow-wrap: anywhere; }
       .translation { color: #17211d; font: 16px/1.55 Georgia,"Times New Roman",serif; }
+      .translation mark { padding: 1px 2px; border-radius: 2px; background: #bfe5d2; color: #123f30; }
+      .translation-label { display: block; margin: 8px 0 3px; color: #7b8288; font-size: 10px; font-weight: 700; }
+      .selected-translation { padding: 7px 8px; border-left: 3px solid #176b4d; background: #edf8f3; color: #176b4d; font-weight: 650; }
       .summary, .note, .source { margin-top: 6px; color: #697076; font-size: 12px; }
       .item { padding: 8px 0; border-top: 1px solid #eceeef; }
       .item:first-of-type { padding-top: 0; border-top: 0; }
@@ -272,7 +292,10 @@ interface FloatingAnalysisState {
       body.appendChild(footer);
     } else if (state.result) {
       body.appendChild(resultSection('地道表达', (section) => {
-        appendText(section, state.result!.naturalTranslation, 'translation');
+        appendText(section, '完整句子', 'translation-label', 'span');
+        appendHighlightedTranslation(section, state.result!.naturalTranslation, state.result!.selectedTranslation);
+        appendText(section, '选中内容', 'translation-label', 'span');
+        appendText(section, state.result!.selectedTranslation || state.result!.naturalTranslation, 'selected-translation');
         appendText(section, state.result!.summary, 'summary');
       }));
       if (state.result.phrases.length) body.appendChild(resultSection('语境表达', (section) => {
@@ -324,6 +347,23 @@ interface FloatingAnalysisState {
       if ((state.result.pitfalls ?? []).length) body.appendChild(resultSection('易错点', (section) => {
         (state.result!.pitfalls ?? []).forEach((item) => appendLearningItem(section, item.sourceQuote, item.warning, `推荐：${item.betterExpression}`));
       }));
+      if (state.actionError) {
+        const error = document.createElement('div');
+        error.className = 'error';
+        error.textContent = state.actionError;
+        body.appendChild(error);
+      }
+      const footer = document.createElement('div');
+      footer.className = 'footer';
+      if (state.replacement) {
+        footer.appendChild(panelButton('撤销替换', () => undoFloatingReplacement(state.replacement!.id)));
+      } else {
+        footer.append(
+          panelButton('替换完整句子', () => replaceFromFloating('sentence')),
+          panelButton('替换选中内容', () => replaceFromFloating('selection'))
+        );
+      }
+      body.appendChild(footer);
     }
     panel.appendChild(body);
     return panel;
@@ -351,6 +391,44 @@ interface FloatingAnalysisState {
     element.className = className;
     element.textContent = text;
     parent.appendChild(element);
+  }
+
+  function appendHighlightedTranslation(parent: HTMLElement, full: string, selected?: string): void {
+    const paragraph = document.createElement('p');
+    paragraph.className = 'translation';
+    const exactIndex = selected ? full.indexOf(selected) : -1;
+    const index = exactIndex >= 0 || !selected ? exactIndex : full.toLocaleLowerCase().indexOf(selected.toLocaleLowerCase());
+    if (!selected || index < 0) {
+      paragraph.textContent = full;
+    } else {
+      paragraph.append(full.slice(0, index));
+      const mark = document.createElement('mark');
+      mark.textContent = full.slice(index, index + selected.length);
+      paragraph.append(mark, full.slice(index + selected.length));
+    }
+    parent.appendChild(paragraph);
+  }
+
+  function replaceFromFloating(mode: 'sentence' | 'selection'): void {
+    const state = floatingAnalysis;
+    if (!state?.result) return;
+    const response = mode === 'sentence'
+      ? replaceSentence({ snapshotId: state.context.snapshotId, english: state.result.naturalTranslation })
+      : replaceAll({ snapshotId: state.context.snapshotId, english: state.result.selectedTranslation || state.result.naturalTranslation });
+    floatingAnalysis = response.ok
+      ? { ...state, actionError: undefined, replacement: { id: response.replacementId, mode } }
+      : { ...state, actionError: response.error };
+    renderAnalysisPanel();
+  }
+
+  function undoFloatingReplacement(replacementId: string): void {
+    const state = floatingAnalysis;
+    if (!state) return;
+    const response = undoReplacement(state.context.snapshotId, replacementId);
+    floatingAnalysis = response.ok
+      ? { ...state, actionError: undefined, replacement: undefined }
+      : { ...state, actionError: response.error };
+    renderAnalysisPanel();
   }
 
   function appendLearningItem(parent: HTMLElement, heading: string, detail: string, note: string): void {
@@ -454,24 +532,98 @@ interface FloatingAnalysisState {
     if (selectedText.length < 2) return null;
     const snapshotId = crypto.randomUUID();
     const context = activeRange ? adjacentContext(activeRange) : { before: '', after: '' };
-    const stableSelection = activeRange ? stabilizeRange(activeRange) : null;
+    const sentence = activeRange ? enclosingSentence(activeRange, selectedText) : null;
+    const stableSentence = sentence ? stabilizeRange(sentence.range, 'sentence') : null;
+    const stableSelection = activeRange ? stabilizeRange(activeRange, 'selection') : null;
     snapshots.set(snapshotId, {
       id: snapshotId,
       range: stableSelection?.range ?? null,
       startMarker: stableSelection?.startMarker ?? null,
       endMarker: stableSelection?.endMarker ?? null,
       originalText: selectedText,
+      sentenceRange: stableSentence?.range ?? null,
+      sentenceStartMarker: stableSentence?.startMarker ?? null,
+      sentenceEndMarker: stableSentence?.endMarker ?? null,
+      sentenceText: sentence?.text ?? selectedText,
       replacements: []
     });
     return {
       snapshotId,
-      selectedText: selectedText.slice(0, 8_000),
+      selectedText,
+      sentenceText: sentence?.text ?? selectedText,
+      selectionStart: sentence?.selectionStart ?? 0,
+      selectionEnd: sentence?.selectionEnd ?? selectedText.length,
       contextBefore: context.before.slice(0, 2_000),
       contextAfter: context.after.slice(0, 2_000),
       pageTitle: document.title,
       pageUrl: location.href,
       capturedAt: Date.now()
     };
+  }
+
+  function enclosingSentence(range: Range, selectedText: string): SentenceCapture | null {
+    const startElement = parentElement(range.startContainer);
+    const endElement = parentElement(range.endContainer);
+    const selector = 'h1,h2,h3,h4,p,li,blockquote,td,th,figcaption,[role="listitem"],[role="paragraph"],div';
+    const startBlock = startElement?.closest<HTMLElement>(selector);
+    const endBlock = endElement?.closest<HTMLElement>(selector);
+    if (!startBlock || startBlock !== endBlock) return null;
+
+    const blockRange = document.createRange();
+    blockRange.selectNodeContents(startBlock);
+    const blockText = blockRange.toString();
+    const prefix = blockRange.cloneRange();
+    prefix.setEnd(range.startContainer, range.startOffset);
+    const rawSelection = range.toString();
+    const leadingWhitespace = rawSelection.length - rawSelection.trimStart().length;
+    const selectionStartInBlock = prefix.toString().length + leadingWhitespace;
+    const selectionEndInBlock = selectionStartInBlock + selectedText.length;
+
+    let sentenceStart = 0;
+    let sentenceEnd = blockText.length;
+    const terminators = /[。！？!?；;\n]/g;
+    let match: RegExpExecArray | null;
+    while ((match = terminators.exec(blockText))) {
+      if (match.index < selectionStartInBlock) sentenceStart = match.index + match[0].length;
+      if (match.index + match[0].length >= selectionEndInBlock) {
+        sentenceEnd = match.index + match[0].length;
+        break;
+      }
+    }
+    while (sentenceStart < sentenceEnd && /\s/.test(blockText[sentenceStart])) sentenceStart += 1;
+    while (sentenceEnd > sentenceStart && /\s/.test(blockText[sentenceEnd - 1])) sentenceEnd -= 1;
+    const sentenceRange = rangeFromTextOffsets(startBlock, sentenceStart, sentenceEnd);
+    if (!sentenceRange) return null;
+    const text = blockText.slice(sentenceStart, sentenceEnd);
+    const selectionStart = selectionStartInBlock - sentenceStart;
+    const selectionEnd = selectionEndInBlock - sentenceStart;
+    if (text.slice(selectionStart, selectionEnd) !== selectedText) return null;
+    return { text, selectionStart, selectionEnd, range: sentenceRange };
+  }
+
+  function rangeFromTextOffsets(root: HTMLElement, start: number, end: number): Range | null {
+    const nodes: Text[] = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let current: Node | null;
+    while ((current = walker.nextNode())) nodes.push(current as Text);
+    const startPoint = textPointAtOffset(nodes, start);
+    const endPoint = textPointAtOffset(nodes, end);
+    if (!startPoint || !endPoint) return null;
+    const range = document.createRange();
+    range.setStart(startPoint.node, startPoint.offset);
+    range.setEnd(endPoint.node, endPoint.offset);
+    return range;
+  }
+
+  function textPointAtOffset(nodes: Text[], offset: number): { node: Text; offset: number } | null {
+    let cursor = 0;
+    for (const node of nodes) {
+      const next = cursor + node.data.length;
+      if (offset <= next) return { node, offset: Math.max(0, offset - cursor) };
+      cursor = next;
+    }
+    const last = nodes.at(-1);
+    return last && offset === cursor ? { node: last, offset: last.data.length } : null;
   }
 
   function adjacentContext(range: Range): { before: string; after: string } {
@@ -510,6 +662,15 @@ interface FloatingAnalysisState {
     return applyReplacement(snapshot, range, payload.english, snapshot.originalText);
   }
 
+  function replaceSentence(payload: { snapshotId: string; english: string }) {
+    const snapshot = snapshots.get(payload.snapshotId);
+    const range = snapshot ? currentSentenceRange(snapshot) : null;
+    if (!snapshot || !range) return failure('原网页内容已变化，请重新选择');
+    if (snapshot.replacements.length) return failure('请先撤销已有替换，再替换完整句子');
+    if (range.toString().trim() !== snapshot.sentenceText) return failure('原网页内容已变化，请重新选择');
+    return applyReplacement(snapshot, range, payload.english, snapshot.sentenceText);
+  }
+
   function applyReplacement(snapshot: Snapshot, range: Range, text: string, title: string) {
     const original = range.extractContents();
     const marker = document.createElement('span');
@@ -535,13 +696,17 @@ interface FloatingAnalysisState {
       event.stopPropagation();
       restoreFromPage(snapshot, replacement);
     });
-    return { ok: true, replacementId: id };
+    return { ok: true as const, replacementId: id };
   }
 
   function restoreFromPage(snapshot: Snapshot, replacement: Replacement): void {
     if (!replacement.marker.isConnected) return;
     replacement.marker.replaceWith(replacement.original);
     snapshot.replacements = snapshot.replacements.filter((item) => item.id !== replacement.id);
+    if (floatingAnalysis?.context.snapshotId === snapshot.id && floatingAnalysis.replacement?.id === replacement.id) {
+      floatingAnalysis = { ...floatingAnalysis, replacement: undefined, actionError: undefined };
+      renderAnalysisPanel();
+    }
     Promise.resolve(sendRuntimeMessage({
       type: 'REPLACEMENT_RESTORED',
       payload: { snapshotId: snapshot.id, replacementId: replacement.id }
@@ -558,12 +723,12 @@ interface FloatingAnalysisState {
       if (replacement.marker.isConnected) replacement.marker.replaceWith(replacement.original);
       snapshot.replacements = snapshot.replacements.filter((item) => item.id !== replacement.id);
     }
-    return { ok: true };
+    return { ok: true as const };
   }
 
-  function stabilizeRange(range: Range): { range: Range; startMarker: Comment; endMarker: Comment } {
-    const startMarker = document.createComment('englishLearner:start');
-    const endMarker = document.createComment('englishLearner:end');
+  function stabilizeRange(range: Range, scope: 'selection' | 'sentence'): { range: Range; startMarker: Comment; endMarker: Comment } {
+    const startMarker = document.createComment(`englishLearner:${scope}:start`);
+    const endMarker = document.createComment(`englishLearner:${scope}:end`);
     const end = range.cloneRange();
     end.collapse(false);
     end.insertNode(endMarker);
@@ -584,6 +749,16 @@ interface FloatingAnalysisState {
       return range;
     }
     return snapshot.range?.commonAncestorContainer.isConnected ? snapshot.range.cloneRange() : null;
+  }
+
+  function currentSentenceRange(snapshot: Snapshot): Range | null {
+    if (snapshot.sentenceStartMarker?.isConnected && snapshot.sentenceEndMarker?.isConnected) {
+      const range = document.createRange();
+      range.setStartAfter(snapshot.sentenceStartMarker);
+      range.setEndBefore(snapshot.sentenceEndMarker);
+      return range;
+    }
+    return snapshot.sentenceRange?.commonAncestorContainer.isConnected ? snapshot.sentenceRange.cloneRange() : null;
   }
 
   function findQuoteBoundaries(range: Range, quote: string) {
@@ -635,7 +810,7 @@ interface FloatingAnalysisState {
   }
 
   function failure(error: string) {
-    return { ok: false, error };
+    return { ok: false as const, error };
   }
 
   function sendRuntimeMessage(message: RuntimeMessage): Promise<unknown> {

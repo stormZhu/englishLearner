@@ -11,6 +11,12 @@ export interface AIProfile {
   model: string;
 }
 
+export interface ConnectionTestResult {
+  content: string;
+  jsonMode: 'json_schema' | 'prompt';
+  detail: string;
+}
+
 export interface Settings {
   version: 3;
   activeProfileId: string;
@@ -33,6 +39,9 @@ export interface SelectionContext {
   snapshotId: string;
   tabId: number;
   selectedText: string;
+  sentenceText?: string;
+  selectionStart?: number;
+  selectionEnd?: number;
   contextBefore: string;
   contextAfter: string;
   pageTitle: string;
@@ -85,6 +94,7 @@ export interface Pitfall {
 
 export interface AnalysisResult {
   naturalTranslation: string;
+  selectedTranslation?: string;
   summary: string;
   phrases: PhraseAnalysis[];
   keywords: KeywordAnalysis[];
@@ -95,20 +105,41 @@ export interface AnalysisResult {
   pitfalls: Pitfall[];
 }
 
+export interface FollowUpMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 export interface AnalysisSession {
   selection: SelectionContext;
   result: AnalysisResult;
+  followUps: FollowUpMessage[];
+  analysisDurationMs?: number;
 }
 
 export interface NotebookEntry extends PhraseAnalysis {
   id: string;
+  kind?: 'phrase' | 'sentence' | 'selection';
+  analyzedText?: string;
+  contextBefore?: string;
+  contextAfter?: string;
+  analysisTemplateName?: string;
+  analysis?: AnalysisResult;
   sourceSentence: string;
   naturalTranslation: string;
   pageTitle: string;
   pageUrl: string;
   tags: string[];
   createdAt: number;
+  status: NotebookStatus;
+  rating?: 1 | 2 | 3 | 4 | 5;
+  reviewCount: number;
+  nextReviewAt: number;
+  lastReviewedAt?: number;
 }
+
+export type NotebookStatus = 'new' | 'learning' | 'mastered' | 'ignored';
+export type ReviewOutcome = 'forgot' | 'hard' | 'remembered';
 
 export type RuntimeMessage =
   | { type: 'ACTIVATE_SELECTION' }
@@ -119,6 +150,8 @@ export type RuntimeMessage =
   | { type: 'GET_ACTIVE_SELECTION' }
   | { type: 'GET_ACTIVE_ANALYSIS' }
   | { type: 'ANALYZE'; payload: { selection: SelectionContext; templateId?: string } }
+  | { type: 'FOLLOW_UP'; payload: { snapshotId: string; question: string } }
+  | { type: 'CLEAR_FOLLOW_UP'; payload: { snapshotId: string } }
   | { type: 'QUICK_ANALYZE'; payload: { selection: Omit<SelectionContext, 'tabId'>; templateId?: string } }
   | { type: 'OPEN_ANALYSIS_SIDEPANEL' }
   | { type: 'TOGGLE_ANALYSIS_SIDEPANEL' }
@@ -126,5 +159,6 @@ export type RuntimeMessage =
   | { type: 'TEST_CONNECTION'; payload: AIProfile }
   | { type: 'REPLACE_PHRASE'; payload: { snapshotId: string; sourceQuote: string; english: string; meaningZh: string } }
   | { type: 'REPLACE_ALL'; payload: { snapshotId: string; english: string } }
+  | { type: 'REPLACE_SENTENCE'; payload: { snapshotId: string; english: string } }
   | { type: 'REPLACEMENT_RESTORED'; payload: { snapshotId: string; replacementId: string } }
   | { type: 'UNDO_REPLACEMENT'; payload: { snapshotId: string; replacementId?: string } };

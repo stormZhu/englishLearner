@@ -35,6 +35,8 @@ describe('content selection replacement', () => {
     listener({ type: 'CAPTURE_SELECTION' }, {}, (response) => { captureResponse = response; });
     expect(captureResponse.ok).toBe(true);
     const captured = runtimeSend.mock.calls.at(-1)?.[0] as { payload: Omit<SelectionContext, 'tabId'> };
+    expect(captured.payload.sentenceText).toBe('这个项目采用纯原生技术，实现零构建、零依赖。');
+    expect(captured.payload.sentenceText?.slice(captured.payload.selectionStart, captured.payload.selectionEnd)).toBe(captured.payload.selectedText);
 
     let replacementResponse: Record<string, unknown> = {};
     listener({
@@ -61,6 +63,45 @@ describe('content selection replacement', () => {
     }, {}, (response) => { secondReplacement = response; });
     expect(secondReplacement.ok).toBe(true);
     expect(document.body.textContent).toContain('no build step or dependencies');
+  });
+
+  it('captures the complete containing sentence and supports both replacement scopes', () => {
+    const original = '文件管理器路径跳转: 跳转支持文件/目录、相对/绝对路径（限项目内），项目外路径给出明确提示（#a8a56611）';
+    document.body.innerHTML = `<p id="sentence-scope">${original}</p>`;
+    const text = document.getElementById('sentence-scope')!.firstChild as Text;
+    const selected = '项目外路径给出明确提示';
+    const selectedStart = text.data.indexOf(selected);
+    const range = document.createRange();
+    range.setStart(text, selectedStart);
+    range.setEnd(text, selectedStart + selected.length);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+
+    listener({ type: 'CAPTURE_SELECTION' }, {}, () => undefined);
+    const captured = runtimeSend.mock.calls.at(-1)?.[0] as { payload: Omit<SelectionContext, 'tabId'> };
+    expect(captured.payload.selectedText).toBe(selected);
+    expect(captured.payload.sentenceText).toBe(original);
+    expect(captured.payload.sentenceText?.slice(captured.payload.selectionStart, captured.payload.selectionEnd)).toBe(selected);
+
+    listener({
+      type: 'REPLACE_SENTENCE',
+      payload: { snapshotId: captured.payload.snapshotId, english: 'File manager path navigation supports files and directories and clearly warns about paths outside the project.' }
+    }, {}, () => undefined);
+    expect(document.body.textContent).toBe('File manager path navigation supports files and directories and clearly warns about paths outside the project.');
+
+    listener({
+      type: 'UNDO_REPLACEMENT',
+      payload: { snapshotId: captured.payload.snapshotId }
+    }, {}, () => undefined);
+    expect(document.body.textContent).toBe(original);
+
+    listener({
+      type: 'REPLACE_ALL',
+      payload: { snapshotId: captured.payload.snapshotId, english: 'clearly warn about paths outside the project' }
+    }, {}, () => undefined);
+    expect(document.body.textContent).toBe(original.replace(selected, 'clearly warn about paths outside the project'));
   });
 
   it('restores a replacement when the translated text is clicked', () => {

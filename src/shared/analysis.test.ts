@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterAnalysisQuotes } from './analysis';
+import { filterAnalysisQuotes, normalizeAnalysisResult, parseModelJson } from './analysis';
 import type { AnalysisResult } from './types';
 
 describe('analysis scope protection', () => {
@@ -27,5 +27,40 @@ describe('analysis scope protection', () => {
     expect(scoped.collocations).toHaveLength(1);
     expect(scoped.examples).toHaveLength(0);
     expect(scoped.pitfalls).toHaveLength(1);
+  });
+
+  it('accepts harmless whitespace and punctuation differences in model quotes', () => {
+    const result: AnalysisResult = {
+      naturalTranslation: 'translation', summary: 'summary',
+      phrases: [{ sourceQuote: '项目外路径给出明确提示。', english: 'give a clear prompt for paths outside the project', meaningZh: '说明', usageNote: '语境' }],
+      keywords: [], structure: [], grammar: [], collocations: [], examples: [], pitfalls: []
+    };
+    const scoped = filterAnalysisQuotes(result, '项目外路径给出明确提示', ['phrases']);
+    expect(scoped.phrases).toHaveLength(1);
+  });
+});
+
+describe('model response compatibility', () => {
+  it('extracts JSON from Gemini-style fenced or prefixed output', () => {
+    expect(parseModelJson('Here is the result:\n```json\n{"summary":"说明"}\n```')).toEqual({ summary: '说明' });
+  });
+
+  it('normalizes a nested partial analysis without rejecting the whole response', () => {
+    const normalized = normalizeAnalysisResult({
+      analysis: {
+        summary: '说明',
+        phrases: [{ sourceQuote: '完整语境', english: 'full context' }],
+        keywords: [{ sourceTerm: '无英文，应丢弃' }]
+      }
+    }, ['phrases', 'keywords']);
+
+    expect(normalized.summary).toBe('说明');
+    expect(normalized.phrases).toEqual([{
+      sourceQuote: '完整语境',
+      english: 'full context',
+      meaningZh: '暂无释义',
+      usageNote: '结合当前语境理解。'
+    }]);
+    expect(normalized.keywords).toEqual([]);
   });
 });

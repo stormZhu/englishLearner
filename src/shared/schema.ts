@@ -161,7 +161,13 @@ export const translationJsonSchema = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    translation: { type: 'string' }
+    fullSentenceTranslation: { type: 'string' },
+    selectedTranslation: { type: 'string' }
   },
-  required: ['translation']
+  required: ['fullSentenceTranslation', 'selectedTranslation']
 } as const;
+
+export const translationSchema = z.object({
+  fullSentenceTranslation: z.string().min(1),
+  selectedTranslation: z.string().min(1)
+});

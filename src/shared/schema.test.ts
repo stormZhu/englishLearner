@@ -1,4 +1,4 @@
-import { analysisSchema } from './schema';
+import { analysisSchema, translationSchema } from './schema';
 
 describe('analysis schema', () => {
   it('accepts a complete structured analysis', () => {
@@ -33,5 +33,18 @@ describe('analysis schema', () => {
       pitfalls: [{ sourceQuote: '分析单词', warning: '不要逐词直译', betterExpression: 'translate the idea as a whole' }]
     };
     expect(analysisSchema.parse(value)).toEqual(value);
+  });
+});
+
+describe('translation schema', () => {
+  it('requires both the complete sentence and selected span translations', () => {
+    expect(translationSchema.parse({
+      fullSentenceTranslation: 'File navigation clearly warns about paths outside the project.',
+      selectedTranslation: 'clearly warns about paths outside the project'
+    })).toEqual({
+      fullSentenceTranslation: 'File navigation clearly warns about paths outside the project.',
+      selectedTranslation: 'clearly warns about paths outside the project'
+    });
+    expect(() => translationSchema.parse({ fullSentenceTranslation: 'Incomplete' })).toThrow();
   });
 });
